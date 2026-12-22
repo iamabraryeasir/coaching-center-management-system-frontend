@@ -16,13 +16,41 @@ Designed for high-concurrency environments, multi-branch scalability, white-labe
 
 ## 🌐 Live Deployment
 
-🔗 **Live Application URL**: [https://coaching-system-frontend.vercel.app](https://coaching-system-frontend.vercel.app)
+| Service | URL |
+| :--- | :--- |
+| **Frontend (Vercel)** | [https://coaching-system-frontend.vercel.app](https://coaching-system-frontend.vercel.app) |
+| **Backend API (Render)** | [https://coaching-system-backend.onrender.com](https://coaching-system-backend.onrender.com) |
+| **API Health Check** | [https://coaching-system-backend.onrender.com/health](https://coaching-system-backend.onrender.com/health) |
+
+**Repositories**:
+- Frontend: [iamabraryeasir/coaching-center-management-system-frontend](https://github.com/iamabraryeasir/coaching-center-management-system-frontend)
+- Backend: [iamabraryeasir/coaching-center-management-system-backend](https://github.com/iamabraryeasir/coaching-center-management-system-backend)
+
+### 🔑 Admin & Demo Login
+
+Open [https://coaching-system-frontend.vercel.app/login](https://coaching-system-frontend.vercel.app/login) and sign in with any of the accounts below. The same accounts are available as one-click **Demo Login** buttons on the login page (the live deployment ships with `NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true"`):
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| **Admin** | `admin@gmail.com` | `Admin@123456` |
+| **Teacher** | `teacher1@gmail.com` | `Teacher@123456` |
+| **Student** | `student1@gmail.com` | `Student@123456` |
+
+> Each role lands on its own dashboard after login: Admin → `/dashboard/admin`, Teacher → `/dashboard/teacher`, Student → `/dashboard/student`.
 
 <br />
 
 <p align="center">
   <img src="./public/admin-dashboard-ui.png" alt="Coaching Management System - Admin Console & Analytics Dashboard Preview" width="100%" />
 </p>
+
+---
+
+## ❗ Problem Statement
+
+Coaching centers typically run on scattered spreadsheets, chat groups, and paper receipts. Owners cannot see a single live picture of fee collection or outstanding dues; teachers juggle hand-written attendance and mark sheets; students and guardians have no reliable way to check schedules, results, or how much tuition they still owe. The result is double-booked rooms and teachers, missed or untracked payments, delayed results, and hours of manual reconciliation every month.
+
+This project replaces those fragmented tools with one role-aware platform backed by a single source of truth (PostgreSQL + Prisma): **admins**, **teachers**, and **students** each land on their own dashboard and see only the data and actions relevant to them.
 
 ---
 
@@ -203,6 +231,30 @@ flowchart TD
 | **Notifications**      | **react-hot-toast**                             | Async promise toasts (loading $\rightarrow$ success/error) styled with semantic OKLCH theme tokens.                |
 | **Linter / Formatter** | **Biome (v2.4.2)**                              | Single, ultra-fast Rust-based linter and code formatter. Zero ESLint/Prettier conflicts.                           |
 | **Package Manager**    | **Bun (v1.4.2)**                                | High-speed JavaScript package manager and runtime.                                                                 |
+
+---
+
+## 🧭 Design Decisions
+
+### 1. JWT storage: HttpOnly cookies + silent refresh instead of `localStorage`
+
+**Decision**: Access and refresh JWTs are set by the backend as `HttpOnly`, `Secure` (in production), `SameSite=Lax` cookies and are never written to `localStorage`, `sessionStorage`, or any JavaScript-readable store. The `ofetch` client simply sends `credentials: "include"`; on a `401` it calls `POST /auth/refresh-token` once (queueing concurrent requests) and replays them.
+
+**Why**: Any token readable by JavaScript can be stolen through an XSS payload; an HttpOnly cookie cannot. Short-lived access tokens (15 min) paired with a rotating refresh token (30 days) bound to a server-side `Session` record keep sessions usable while still allowing instant revocation when an admin blocks a user or the owner logs out of all devices. The trade-off — cookies are attached automatically — is handled with explicit CORS credentials, `SameSite=Lax`, and JSON-only state-changing requests.
+
+**Cross-origin note**: In the deployed setup the frontend (Vercel) and backend (Render) live on different origins, so Next.js cannot read the backend's HttpOnly cookies at the edge. A lightweight same-origin `cms_session=1` flag cookie lets `src/proxy.ts` avoid false redirects on `/dashboard/*`, while the backend stays the sole authority (verified through `/users/me` on every session bootstrap).
+
+### 2. Account provisioning is admin-controlled (no public email + password signup)
+
+**Decision**: Students and teachers are created from the admin console (`/auth/register-student`, `/auth/register-teacher`). The only public self-serve entry is **Google onboarding** (`/onboard-student`), which creates a `PENDING_ACTIVATION` student that an admin must approve before any session token is issued.
+
+**Why**: A coaching center is a closed, single-institution community — every enrolled student and hired teacher is verified by the front desk. Keeping provisioning with the admin prevents spam and duplicate accounts and guarantees that enrollments, ledgers, and results belong to real people. Email + password login still works for every provisioned account; if open signup is ever required, it can be added as another pending-approval channel without touching the approval state machine.
+
+### 3. Server-side list state kept in the URL
+
+**Decision**: Search, filters, sorting, and pagination on primary listings (students, teachers, batches, payments, exams, audit logs) live in the URL query string and are sent to the backend, which returns `QueryBuilder`-driven paginated results.
+
+**Why**: The URL becomes shareable and bookmarkable (for example, "unpaid students this month, newest first, page 2"), browser back/forward work naturally, and the client never downloads an entire table to filter it in memory — keeping the app fast as the institution's data grows. `useTransition` + `placeholderData` keep the previous rows visible while the next page is fetched.
 
 ---
 
